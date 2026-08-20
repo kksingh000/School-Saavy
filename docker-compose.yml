@@ -1,0 +1,90 @@
+# =============================================================================
+# Local development stack
+# =============================================================================
+#   docker compose up -d mysql redis     # dependencies only, run the app from your IDE
+#   docker compose up -d                 # full stack
+#
+# Note: this brings up a SEPARATE database (port 3307) from the Laravel stack,
+# so the two can run side by side during a phased cutover. Point DB_PORT at 3306
+# instead to share the Laravel database.
+# =============================================================================
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: schoolsaavy-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-schoolsaavy}
+      MYSQL_USER: ${DB_USERNAME:-schoolsaavy}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-secret}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-secret}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${DB_ROOT_PASSWORD:-secret}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: schoolsaavy-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Catches outbound mail during development; UI on http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: schoolsaavy-mailpit
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+
+  api:
+    build: .
+    container_name: schoolsaavy-api
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: ${DB_DATABASE:-schoolsaavy}
+      DB_USERNAME: ${DB_USERNAME:-schoolsaavy}
+      DB_PASSWORD: ${DB_PASSWORD:-secret}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+      MAIL_SMTP_AUTH: "false"
+      MAIL_SMTP_TLS: "false"
+      MEDIA_SERVER_SECRET: ${MEDIA_SERVER_SECRET:-local-dev-secret}
+    ports:
+      - "8000:8000"
+    volumes:
+      - api-storage:/app/storage
+
+volumes:
+  mysql-data:
+  redis-data:
+  api-storage:

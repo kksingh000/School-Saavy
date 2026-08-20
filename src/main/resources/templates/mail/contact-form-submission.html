@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>New Contact Form Submission</title>
+</head>
+<!--
+  Sent to the operations mailbox when someone submits the public contact form.
+  Ported from resources/views/emails/contact-form-submission.blade.php.
+
+  Recipients come from schoolsaavy.mail.contact-recipients — the source hard-codes
+  two addresses, one of them a personal Gmail account (A62).
+-->
+<body style="margin:0; padding:20px; background-color:#f4f4f4;
+             font-family: Arial, Helvetica, sans-serif; color:#333;">
+
+<div style="max-width:600px; margin:0 auto; background-color:#ffffff;
+            border-radius:8px; overflow:hidden;">
+
+    <div style="background-color:#0f172a; color:#ffffff; padding:24px 30px;">
+        <h1 style="margin:0; font-size:18px; font-weight:bold;">New enquiry</h1>
+    </div>
+
+    <div style="padding:30px;">
+        <table style="width:100%; border-collapse:collapse; font-size:14px;">
+            <tr>
+                <td style="padding:8px 0; color:#64748b; width:150px;">Name</td>
+                <td style="padding:8px 0;" th:text="${fullName}">—</td>
+            </tr>
+            <tr>
+                <td style="padding:8px 0; color:#64748b;">Email</td>
+                <td style="padding:8px 0;">
+                    <a th:href="'mailto:' + ${email}" th:text="${email}"
+                       style="color:#2563eb;">—</a>
+                </td>
+            </tr>
+            <tr>
+                <td style="padding:8px 0; color:#64748b;">School</td>
+                <td style="padding:8px 0;" th:text="${schoolName}">—</td>
+            </tr>
+            <tr>
+                <td style="padding:8px 0; color:#64748b;">Role</td>
+                <td style="padding:8px 0;" th:text="${userRole}">—</td>
+            </tr>
+            <tr th:if="${totalStudents}">
+                <td style="padding:8px 0; color:#64748b;">Students</td>
+                <td style="padding:8px 0;" th:text="${totalStudents}">—</td>
+            </tr>
+            <tr>
+                <td style="padding:8px 0; color:#64748b;">Submission ID</td>
+                <td style="padding:8px 0;" th:text="${submissionId}">—</td>
+            </tr>
+        </table>
+
+        <div th:if="${message}" style="background-color:#f8fafc; border-radius:6px;
+                                       padding:16px; margin-top:24px;">
+            <p style="margin:0 0 8px; font-size:13px; color:#64748b;"><strong>Message</strong></p>
+            <p style="margin:0; font-size:14px; line-height:1.6;" th:text="${message}">—</p>
+        </div>
+
+        <!-- Advisory only: nothing rejects a submission on this score (A31). -->
+        <div th:if="${riskLevel != null and riskLevel != 'low'}"
+             style="background-color:#fef3c7; border-left:4px solid #f59e0b;
+                    padding:12px 16px; margin-top:24px; font-size:13px;">
+            <strong>Bot risk:</strong> <span th:text="${riskLevel}">—</span>
+            (score <span th:text="${riskScore}">0</span>) — advisory only, this
+            submission was not filtered.
+        </div>
+    </div>
+</div>
+</body>
+</html>

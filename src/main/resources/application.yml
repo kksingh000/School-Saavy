@@ -1,0 +1,275 @@
+spring:
+  application:
+    name: schoolsaavy-api
+
+  # ---------------------------------------------------------------------------
+  # Datasource — mirrors Laravel's DB_* variables so existing deployment
+  # environments can be reused verbatim. No credentials are ever defaulted.
+  # ---------------------------------------------------------------------------
+  datasource:
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_DATABASE:schoolsaavy}?useUnicode=true&characterEncoding=utf8mb4&useSSL=${DB_USE_SSL:false}&allowPublicKeyRetrieval=true&serverTimezone=${APP_TIMEZONE:UTC}&rewriteBatchedStatements=true
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      pool-name: schoolsaavy-pool
+      maximum-pool-size: ${DB_POOL_MAX:20}
+      minimum-idle: ${DB_POOL_MIN:5}
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+
+  jpa:
+    open-in-view: false          # Laravel has no equivalent; lazy loading must be explicit.
+    hibernate:
+      ddl-auto: validate         # Rule 7: Hibernate NEVER writes DDL. Flyway owns the schema.
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        jdbc:
+          time_zone: ${APP_TIMEZONE:UTC}
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+        query:
+          in_clause_parameter_padding: true
+        # Fail fast on N+1 rather than silently degrading, as Laravel's
+        # eager `with([...])` calls did implicitly.
+        default_batch_fetch_size: 25
+
+  # ---------------------------------------------------------------------------
+  # Flyway — baselines against the EXISTING production schema.
+  # baseline-on-migrate lets an already-migrated Laravel database adopt Flyway
+  # without re-running anything. Rule 7: no destructive migrations.
+  # ---------------------------------------------------------------------------
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 1
+    baseline-description: "Laravel schema baseline (92 migrations collapsed)"
+    validate-on-migrate: true
+    out-of-order: false
+    locations: classpath:db/migration
+
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 5s
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+
+  cache:
+    type: redis
+    redis:
+      key-prefix: "${CACHE_PREFIX:schoolsaavy}:"
+      use-key-prefix: true
+      cache-null-values: false
+
+  mail:
+    host: ${MAIL_HOST:127.0.0.1}
+    port: ${MAIL_PORT:2525}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${MAIL_SMTP_AUTH:true}
+          starttls:
+            enable: ${MAIL_SMTP_TLS:true}
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+
+  servlet:
+    multipart:
+      max-file-size: ${UPLOAD_MAX_FILE_SIZE:50MB}
+      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:200MB}
+
+  jackson:
+    default-property-inclusion: always   # Laravel emits nulls; do not drop them.
+    deserialization:
+      fail-on-unknown-properties: false
+    serialization:
+      write-dates-as-timestamps: false
+      fail-on-empty-beans: false
+
+  threads:
+    virtual:
+      enabled: true   # Java 21 — suits the FCM / S3 / media-server I/O fan-out.
+
+server:
+  port: ${SERVER_PORT:8000}       # Laravel served on 8000; keep the contract.
+  servlet:
+    context-path: /
+  error:
+    include-message: always
+    include-stacktrace: never
+  compression:
+    enabled: true
+    mime-types: application/json
+  tomcat:
+    max-swallow-size: -1
+
+# =============================================================================
+# Application-specific configuration (see com.schoolsaavy.common.config.*Properties)
+# =============================================================================
+schoolsaavy:
+
+  # --- Auth: reproduces Laravel Sanctum semantics exactly -------------------
+  auth:
+    # SANCTUM_TOKEN_EXPIRATION, in minutes. Expiry is computed from the token's
+    # created_at (matching Sanctum), NOT from a stored expires_at column.
+    token-expiration-minutes: ${SANCTUM_TOKEN_EXPIRATION:1440}
+    token-name: auth-token
+    # BCRYPT_ROUNDS — must stay 12 so newly written hashes match existing ones.
+    bcrypt-rounds: ${BCRYPT_ROUNDS:12}
+
+  # --- Response caching (replaces the `api.cache` middleware) ---------------
+  api-cache:
+    enabled: ${API_CACHE_ENABLED:true}
+    default-ttl-seconds: 300
+    emit-debug-headers: true      # X-Cache-Status / X-Cache-Key / X-Cached-At
+
+  # --- Rate limiting (A12 — absent in the PHP source) -----------------------
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    login:
+      capacity: 5
+      refill-period-minutes: 1
+    password-otp:
+      capacity: 3
+      refill-period-minutes: 10
+    contact-form:
+      capacity: 3
+      refill-period-minutes: 60
+
+  # --- Durable job queue (replaces Laravel's `database` queue driver) -------
+  queue:
+    enabled: ${QUEUE_ENABLED:true}
+    poll-interval-ms: ${QUEUE_POLL_INTERVAL_MS:1000}
+    batch-size: ${QUEUE_BATCH_SIZE:10}
+    worker-threads: ${QUEUE_WORKER_THREADS:4}
+    default-max-attempts: 3
+
+
+  # --- Attendance thresholds (attendance:check-low command options) ---------
+  attendance:
+    # `--threshold=75` on the weekly scheduled command.
+    low-threshold-percent: ${ATTENDANCE_LOW_THRESHOLD:75}
+    # `--days=30` — the trailing window the percentage is computed over.
+    lookback-days: ${ATTENDANCE_LOOKBACK_DAYS:30}
+    # Consecutive RECORDED absent days that raise their own alert.
+    consecutive-absence-days: ${ATTENDANCE_CONSECUTIVE_ABSENCE_DAYS:3}
+
+  # --- Storage --------------------------------------------------------------
+  storage:
+    driver: ${FILESYSTEM_DISK:local}          # local | s3
+    local-root: ${STORAGE_LOCAL_ROOT:./storage/app}
+    public-url-base: ${STORAGE_PUBLIC_URL:http://localhost:8000/storage}
+    s3:
+      bucket: ${AWS_BUCKET:}
+      region: ${AWS_DEFAULT_REGION:us-east-1}
+      access-key: ${AWS_ACCESS_KEY_ID:}
+      secret-key: ${AWS_SECRET_ACCESS_KEY:}
+      path-style-access: ${AWS_USE_PATH_STYLE_ENDPOINT:false}
+
+  # --- Firebase Cloud Messaging --------------------------------------------
+  firebase:
+    enabled: ${FIREBASE_ENABLED:true}
+    project-id: ${FIREBASE_PROJECT_ID:}
+    service-account-path: ${FIREBASE_SERVICE_ACCOUNT_PATH:}
+    timeout-seconds: 10
+
+  # --- Node.js RTMP media server (camera streaming) -------------------------
+  media-server:
+    enabled: ${MEDIA_SERVER_ENABLED:true}
+    url: ${MEDIA_SERVER_URL:http://localhost:8002}
+    public-host: ${MEDIA_SERVER_PUBLIC_HOST:localhost}
+    http-port: ${MEDIA_SERVER_HTTP_PORT:8000}
+    rtmp-port: ${MEDIA_SERVER_RTMP_PORT:1935}
+    api-token: ${MEDIA_SERVER_API_TOKEN:}
+    secret: ${MEDIA_SERVER_SECRET}
+    auth-enabled: ${MEDIA_SERVER_AUTH_ENABLED:false}
+    timeout-seconds: ${MEDIA_SERVER_TIMEOUT:5}
+
+  mail:
+    from-address: ${MAIL_FROM_ADDRESS:hello@example.com}
+    from-name: ${MAIL_FROM_NAME:SchoolSaavy}
+    admin-address: ${ADMIN_EMAIL:}
+
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:*}
+    allowed-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
+    allowed-headers: "*"
+    allow-credentials: ${CORS_ALLOW_CREDENTIALS:false}
+    max-age: 3600
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+
+logging:
+  level:
+    root: ${LOG_LEVEL_ROOT:INFO}
+    com.schoolsaavy: ${LOG_LEVEL_APP:INFO}
+    org.hibernate.SQL: ${LOG_LEVEL_SQL:WARN}
+
+---
+# =============================================================================
+# Local development
+# =============================================================================
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+logging:
+  level:
+    com.schoolsaavy: DEBUG
+    org.hibernate.SQL: DEBUG
+schoolsaavy:
+  media-server:
+    secret: ${MEDIA_SERVER_SECRET:local-dev-secret}
+
+---
+# =============================================================================
+# Test — Flyway/JPA are reconfigured per-test-class by the Testcontainers base.
+# =============================================================================
+spring:
+  config:
+    activate:
+      on-profile: test
+  jpa:
+    hibernate:
+      ddl-auto: validate
+schoolsaavy:
+  queue:
+    enabled: false        # tests drive job handlers directly
+  api-cache:
+    enabled: false
+  rate-limit:
+    enabled: false
+  media-server:
+    secret: test-secret
