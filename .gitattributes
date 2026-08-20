@@ -1,0 +1,17 @@
+# Normalise line endings so the repo is identical on every platform.
+* text=auto eol=lf
+
+# The Maven wrapper is a shell script: CRLF makes Linux fail with
+# "bad interpreter: /bin/sh^M".
+mvnw           text eol=lf
+*.sh           text eol=lf
+
+# Windows-only scripts keep CRLF.
+mvnw.cmd       text eol=crlf
+*.bat          text eol=crlf
+
+# Never touch binaries.
+*.jar          binary
+*.png          binary
+*.jpg          binary
+*.ico          binary

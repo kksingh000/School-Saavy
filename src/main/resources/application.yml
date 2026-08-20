@@ -201,6 +201,11 @@ schoolsaavy:
     from-address: ${MAIL_FROM_ADDRESS:hello@example.com}
     from-name: ${MAIL_FROM_NAME:SchoolSaavy}
     admin-address: ${ADMIN_EMAIL:}
+    # A62/D-073: who receives contact-form enquiries. Comma-separated, and
+    # deliberately without a default — the source hard-coded a personal Gmail
+    # here. Unset means enquiries are stored but nobody is emailed, which the
+    # mailer logs loudly rather than failing silently.
+    contact-recipients: ${MAIL_CONTACT_RECIPIENTS:}
 
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:*}
