@@ -18,6 +18,7 @@
     <description>Spring Boot migration of the SchoolSaavy Laravel 12 school-management API</description>
 
     <properties>
+        <excluded.groups>integration</excluded.groups>
         <java.version>21</java.version>
         <mapstruct.version>1.6.3</mapstruct.version>
         <lombok.version>1.18.36</lombok.version>
@@ -107,6 +108,15 @@
             <artifactId>shedlock-provider-redis-spring</artifactId>
             <version>${shedlock.version}</version>
         </dependency>
+        <!--
+            A65: the JDBC fallback the SchedulingConfig comment always promised.
+            Without it, "Redis is optional" was not true of the scheduler.
+        -->
+        <dependency>
+            <groupId>net.javacrumbs.shedlock</groupId>
+            <artifactId>shedlock-provider-jdbc-template</artifactId>
+            <version>${shedlock.version}</version>
+        </dependency>
 
         <!-- ==================== Rate limiting (A12) ==================== -->
         <dependency>
@@ -188,6 +198,20 @@
             <artifactId>spring-security-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!--
+            H2 in MySQL compatibility mode.
+
+            Not a substitute for MySQL — see IntegrationTestBase — but it is the
+            only database available on a machine with neither MySQL nor Docker,
+            and it lets the application context actually start, the repositories
+            actually execute their JPQL, and the endpoints actually answer.
+            Without it the entire persistence and web layer is unexercised.
+        -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>mysql</artifactId>
@@ -257,7 +281,14 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <excludedGroups>integration</excludedGroups>
+                    <!--
+                        Overridable so the integration suite can be run without
+                        Failsafe's *IT naming convention:
+                            ./mvnw test -Dexcluded.groups= -Dtest='...'
+                        The default keeps `mvn test` free of anything needing a
+                        database.
+                    -->
+                    <excludedGroups>${excluded.groups}</excludedGroups>
                 </configuration>
             </plugin>
 
