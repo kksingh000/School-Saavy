@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,15 +56,44 @@ public class ContactService {
     private static final String TOKEN_PREFIX = "contact_token:";
 
     private final ContactSubmissionRepository repository;
-    private final StringRedisTemplate redis;
     private final ContactMailer mailer;
 
+    /**
+     * A65: resolved lazily so the application starts without Redis.
+     *
+     * <p>The form token lives in Redis, so without it the anti-bot check cannot
+     * run. See {@link #requireRedis()} for why that refuses rather than waves
+     * submissions through.
+     */
+    private final ObjectProvider<StringRedisTemplate> redisProvider;
+
     public ContactService(ContactSubmissionRepository repository,
-                          StringRedisTemplate redis,
+                          ObjectProvider<StringRedisTemplate> redisProvider,
                           ContactMailer mailer) {
         this.repository = repository;
-        this.redis = redis;
+        this.redisProvider = redisProvider;
         this.mailer = mailer;
+    }
+
+    /**
+     * The token store, or a failure if it is not configured.
+     *
+     * <p><b>Deliberately fails closed.</b> Without Redis the single-use form
+     * token cannot be issued or verified, and the choice is between accepting
+     * unverified submissions — which turns the public contact form into an open
+     * relay for whatever a bot wants to post — and refusing them. Refusing is
+     * loud and fixable; the alternative is silent and fills the table.
+     */
+    private StringRedisTemplate requireRedis() {
+        StringRedisTemplate redis = redisProvider.getIfAvailable();
+
+        if (redis == null) {
+            log.error("Contact form unavailable: Redis is not configured, so the "
+                    + "single-use form token cannot be issued or verified.");
+            throw new ApiExceptions.IntegrationFailure(
+                    "Redis", "the contact form token store is not configured", null);
+        }
+        return redis;
     }
 
     @JsonPropertyOrder({"id", "full_name", "email", "school_name", "user_role",
@@ -106,7 +136,8 @@ public class ContactService {
         long timestamp = Instant.now().getEpochSecond();
         String token = digest(timestamp + "|" + ipAddress + "|" + java.util.UUID.randomUUID());
 
-        redis.opsForValue().set(TOKEN_PREFIX + token, String.valueOf(timestamp), TOKEN_TTL);
+        requireRedis().opsForValue().set(
+                TOKEN_PREFIX + token, String.valueOf(timestamp), TOKEN_TTL);
 
         return new FormToken(token, timestamp, Instant.now().plus(TOKEN_TTL));
     }
@@ -138,6 +169,8 @@ public class ContactService {
         }
 
         String tokenKey = TOKEN_PREFIX + input.formToken();
+        StringRedisTemplate redis = requireRedis();
+
         if (input.formToken() == null || Boolean.FALSE.equals(redis.hasKey(tokenKey))) {
             log.warn("Contact form token missing or expired from {}", input.ipAddress());
             throw securityFailure();
