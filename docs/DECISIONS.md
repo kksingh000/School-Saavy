@@ -2022,3 +2022,4 @@ the source depends on; `ENUM` column constraints, which H2 stores as VARCHAR —
 mechanism of A64; and `PESSIMISTIC_WRITE` behaviour in the payment path.
 
 **A green run here means the application works. It does not mean it works against production.**
+
