@@ -1233,7 +1233,7 @@ a file a school administrator produced in Excel.
 Three of those are worth calling out because getting them wrong mis-imports silently:
 
 - **The UTF-8 byte-order mark.** Excel prefixes exported CSVs with it. Left in place, the
-  first header becomes `\uFEFFadmission_number`, which matches nothing — so a perfectly
+  first header becomes `﻿admission_number`, which matches nothing — so a perfectly
   valid file is rejected for "missing required columns: admission_number".
 - **CRLF endings.** A stray `\r` turns the last cell of every row into `female\r`, which
   fails gender validation on every single row.
@@ -1938,3 +1938,87 @@ against a default mapper would prove nothing about what ships.
 asserts a key is *absent*, where the intent was "present and null". The envelopes and the date
 formats were already correct.
 
+---
+
+## D-082 — Redis is genuinely optional, not nominally optional
+
+**Decision:** every Redis dependency resolves through `ObjectProvider`, and each feature
+decides for itself what absence means.
+
+**Why.** The first time this application was asked to start without Redis, it did not — and
+the failure was reported as an unsatisfied dependency on a *cache* bean, which is a long way
+from "you have not configured Redis". Four beans were responsible:
+
+| Bean | What it needed Redis for |
+|---|---|
+| `ApiCacheStore` | response caching |
+| `HealthController` | reporting Redis's status |
+| `ContactService` | the single-use contact-form token |
+| `SchedulingConfig.lockProvider` | distributed scheduler locks |
+
+`ApiCacheStore` already handled Redis being *down* — it caught the exception and degraded to a
+cache miss. It could not handle Redis being *absent*, because that fails at wiring time, before
+any of that code runs. And `schoolsaavy.api-cache.enabled=false` did not help: the flag was
+read inside `isEnabled()` and the bean was constructed regardless.
+
+**Each case degrades differently, deliberately:**
+
+- **Cache** — reports itself disabled; every request goes to the database. Identical to the
+  outage path that already existed.
+- **Health** — reports `not configured`, which is *distinct from* `not connected` and does
+  **not** mark the application unhealthy. An operator running without a cache made that choice;
+  configured-but-unreachable is still a fault. A health endpoint must be the most robust thing
+  in the application, and this one was among the most fragile.
+- **Scheduler** — falls back to the `shedlock` table, which `V2` has always created and which
+  this configuration's own comment already promised as a fallback. Slower — every lock is a
+  row-level write to the primary database — but correct, and adequate for a single instance.
+- **Contact form** — **fails closed.** Without Redis the single-use token can neither be issued
+  nor verified, and the choice is between accepting unverified submissions, which turns a
+  public form into an open relay, and refusing them. Refusing is loud and fixable; the
+  alternative is silent and fills the table.
+
+**Also made lazy:** `FirebaseMessagingClient` and `MediaServerClient` built their `RestClient`
+in the constructor, creating connection pools and selector threads at startup for integrations
+that are disabled by default. Both now build on first use — matching the `GoogleCredentials`
+field that sat immediately beside one of them and was already lazy for exactly this reason.
+
+**This was found by starting the application, not by reading it.** No unit test can see it: the
+beans construct fine when Redis *is* present, which it always was in the developer's imagination.
+
+---
+
+## D-083 — The application is booted against a real database in tests
+
+**Decision:** add an H2-backed integration profile that starts the whole Spring context and
+drives it over HTTP.
+
+**Why, and why now.** 624 tests covered pure logic and wire format. **Every repository, every
+controller and every JPQL query was unexercised** — the largest single gap in this migration,
+and the one flagged as outstanding since the first audit. There is no MySQL and no Docker on
+this machine, so the choice was between H2 and continuing to ship nothing verified.
+
+**It found a startup-blocking bug within minutes.** `DashboardQuery.assignmentsByStatus` and
+`PerformanceQuery` filtered on `a.deletedAt is null`, but `assignments` has no `deleted_at`
+column and `Assignment` does not extend `SoftDeletableEntity` (**A66**).
+
+Hibernate validates every `@Query` when it builds the `SessionFactory`. So this was not a
+dashboard bug — the dashboard would never have been reached. **The entire application would
+have failed to start**, in production, on the first deploy.
+
+Worth being precise about why nothing else caught it:
+
+- the 624 unit tests never touch a repository;
+- `EntitySchemaConsistencyTest` verifies that entities match the schema — and here they did:
+  `Assignment` has no `deletedAt` and `assignments` has no `deleted_at`, in agreement;
+- the broken reference was in a **query**, pointing at an attribute that neither the entity nor
+  the schema has. Nothing short of building the `SessionFactory` resolves that.
+
+**What the H2 profile does and does not prove.** Hibernate generates H2's schema *from the
+mappings*, so by construction they agree — this profile says nothing about whether the mappings
+match production MySQL. That remains the static cross-checks' job, and neither replaces
+`ddl-auto: validate` against a restored dump. Specifically still unverified: the four
+`nativeQuery = true` methods, which are MySQL SQL; MySQL's case-insensitive collation, which
+the source depends on; `ENUM` column constraints, which H2 stores as VARCHAR — the exact
+mechanism of A64; and `PESSIMISTIC_WRITE` behaviour in the payment path.
+
+**A green run here means the application works. It does not mean it works against production.**
