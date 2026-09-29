@@ -48,7 +48,21 @@ public class FirebaseMessagingClient {
     private static final String INVALID_ARGUMENT = "INVALID_ARGUMENT";
 
     private final FirebaseProperties properties;
-    private final RestClient restClient;
+    /**
+     * A65: built on first use, not in the constructor.
+     *
+     * <p>Eagerly calling {@code builder.build()} created the outbound HTTP client
+     * — connection pool, selector threads and all — at application startup, even
+     * with {@code FIREBASE_ENABLED=false}. An integration that is switched off
+     * should cost nothing, and on a host where the JDK's HTTP client cannot open
+     * its loopback selector this took down the entire application at startup
+     * with an error naming a Firebase bean.
+     *
+     * <p>The {@code credentials} field below was already lazy for the same
+     * reason; this makes the client consistent with it.
+     */
+    private final RestClient.Builder restClientBuilder;
+    private volatile RestClient restClient;
     private final ObjectMapper objectMapper;
 
     /**
@@ -62,8 +76,29 @@ public class FirebaseMessagingClient {
                                    RestClient.Builder restClientBuilder,
                                    ObjectMapper objectMapper) {
         this.properties = properties;
-        this.restClient = restClientBuilder.build();
+        this.restClientBuilder = restClientBuilder;
         this.objectMapper = objectMapper;
+    }
+
+    /**
+     * The HTTP client, built on first use.
+     *
+     * <p>Double-checked locking rather than a plain lazy field: several
+     * scheduled sweeps can call this concurrently, and building two clients
+     * would mean two connection pools.
+     */
+    private RestClient http() {
+        RestClient local = restClient;
+        if (local == null) {
+            synchronized (this) {
+                local = restClient;
+                if (local == null) {
+                    local = restClientBuilder.build();
+                    restClient = local;
+                }
+            }
+        }
+        return local;
     }
 
     /**
@@ -123,7 +158,7 @@ public class FirebaseMessagingClient {
         try {
             String accessToken = accessToken();
 
-            Map<String, Object> response = restClient.post()
+            Map<String, Object> response = http().post()
                     .uri(properties.sendUrl())
                     .header("Authorization", "Bearer " + accessToken)
                     .header("Content-Type", "application/json; UTF-8")
