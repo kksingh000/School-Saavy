@@ -53,6 +53,11 @@ public interface PerformanceQuery extends JpaRepository<Student, Long> {
      * <p>{@code assigned} counts assignments due in the window; {@code submitted}
      * and {@code graded} count this student's submissions against them. Zero-mark
      * assignments are excluded from the average for the reason given in D-052.
+     *
+     * <p><b>A66.</b> There is no soft-delete filter because {@code assignments}
+     * has no {@code deleted_at} column. One was written here and prevented the
+     * application from starting — Hibernate validates JPQL at
+     * {@code SessionFactory} build time, not on first use.
      */
     @Query("""
            select
@@ -65,8 +70,7 @@ public interface PerformanceQuery extends JpaRepository<Student, Long> {
            from Assignment a
            left join AssignmentSubmission s
                 on s.assignment.id = a.id and s.student.id = :studentId
-           where a.deletedAt is null
-             and a.dueDate between :from and :to
+           where a.dueDate between :from and :to
              and exists (
                select 1 from ClassStudent cs
                where cs.classRoom.id = a.classRoom.id
