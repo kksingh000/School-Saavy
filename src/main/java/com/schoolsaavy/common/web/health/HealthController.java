@@ -3,6 +3,7 @@ package com.schoolsaavy.common.web.health;
 import com.schoolsaavy.common.config.JacksonConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,12 +40,26 @@ public class HealthController {
     private static final String CONNECTED = "connected";
     private static final String NOT_CONNECTED = "not connected";
 
-    private final DataSource dataSource;
-    private final StringRedisTemplate redis;
+    /** Redis was never configured, as opposed to configured and unreachable. */
+    private static final String NOT_CONFIGURED = "not configured";
 
-    public HealthController(DataSource dataSource, StringRedisTemplate redis) {
+    private final DataSource dataSource;
+
+    /**
+     * A65: resolved lazily.
+     *
+     * <p>This was a hard constructor dependency, which meant the health endpoint
+     * itself could not be created without Redis — so an application deployed
+     * without it failed to start, and the endpoint a load balancer uses to find
+     * out <em>why</em> was the one that would not come up. A health check must be
+     * the most robust thing in the application, not the most fragile.
+     */
+    private final ObjectProvider<StringRedisTemplate> redisProvider;
+
+    public HealthController(DataSource dataSource,
+                            ObjectProvider<StringRedisTemplate> redisProvider) {
         this.dataSource = dataSource;
-        this.redis = redis;
+        this.redisProvider = redisProvider;
     }
 
     @GetMapping("/api/health")
@@ -53,13 +68,25 @@ public class HealthController {
         long start = System.nanoTime();
         boolean healthy = true;
 
-        String redisStatus = NOT_CONNECTED;
-        try {
-            // The lightest round-trip that proves the connection is usable.
-            redis.getConnectionFactory().getConnection().ping();
-            redisStatus = CONNECTED;
-        } catch (RuntimeException e) {
-            healthy = false;
+        String redisStatus;
+        StringRedisTemplate redis = redisProvider.getIfAvailable();
+
+        if (redis == null) {
+            // Distinct from "down": nothing was configured, so nothing is
+            // broken. Reported rather than silently omitted, and it does not
+            // mark the application unhealthy — an operator running without a
+            // cache has made that choice deliberately.
+            redisStatus = NOT_CONFIGURED;
+        } else {
+            try {
+                // The lightest round-trip that proves the connection is usable.
+                redis.getConnectionFactory().getConnection().ping();
+                redisStatus = CONNECTED;
+            } catch (RuntimeException e) {
+                // Configured but unreachable — that *is* a fault.
+                redisStatus = NOT_CONNECTED;
+                healthy = false;
+            }
         }
         long afterRedis = System.nanoTime();
 

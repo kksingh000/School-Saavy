@@ -4,6 +4,7 @@ import com.schoolsaavy.common.config.ApiCacheProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -41,20 +42,54 @@ public class ApiCacheStore {
      */
     private static final Duration TAG_INDEX_TTL = Duration.ofHours(24);
 
-    private final StringRedisTemplate redis;
+    /**
+     * Resolved lazily rather than injected directly.
+     *
+     * <p><b>A65.</b> This was a hard constructor dependency, which meant the
+     * application could not start at all without Redis — even with
+     * {@code schoolsaavy.api-cache.enabled=false}. The flag suggested the cache
+     * was optional; the wiring made it mandatory. A deployment that had not yet
+     * provisioned Redis failed at startup with an unsatisfied-dependency error
+     * naming a cache bean, which is a long way from the actual cause.
+     *
+     * <p>Absence is now treated the same way an outage already was: the cache
+     * reports itself disabled and every request goes to the database.
+     */
+    private final ObjectProvider<StringRedisTemplate> redisProvider;
     private final ApiCacheProperties properties;
 
-    public ApiCacheStore(StringRedisTemplate redis, ApiCacheProperties properties) {
-        this.redis = redis;
+    public ApiCacheStore(ObjectProvider<StringRedisTemplate> redisProvider,
+                         ApiCacheProperties properties) {
+        this.redisProvider = redisProvider;
         this.properties = properties;
     }
 
+    /**
+     * Whether responses may be cached.
+     *
+     * <p>Both conditions matter: the operator has to have asked for it, and
+     * there has to be a Redis to put it in.
+     */
     public boolean isEnabled() {
-        return properties.enabled();
+        return properties.enabled() && redisProvider.getIfAvailable() != null;
+    }
+
+    /**
+     * The template, or null when Redis is not configured.
+     *
+     * <p>Every caller already guards against a cache failure, so returning null
+     * here funnels the "no Redis at all" case into the same path as "Redis is
+     * down" rather than adding a second one.
+     */
+    private StringRedisTemplate redis() {
+        return redisProvider.getIfAvailable();
     }
 
     /** The cached JSON body, or null on a miss. */
     public String get(String key) {
+        StringRedisTemplate redis = redis();
+        if (redis == null) return null;
+
         try {
             return redis.opsForValue().get(key);
         } catch (RuntimeException e) {
@@ -71,6 +106,9 @@ public class ApiCacheStore {
      * @param schoolId scopes the tags so tenants cannot evict each other
      */
     public void put(String key, String body, Duration ttl, String[] tags, Long schoolId) {
+        StringRedisTemplate redis = redis();
+        if (redis == null) return;
+
         try {
             redis.opsForValue().set(key, body, ttl);
 
@@ -90,6 +128,9 @@ public class ApiCacheStore {
      * <p>This is what the source intended and failed to do.
      */
     public void evictTag(String tag, Long schoolId) {
+        StringRedisTemplate redis = redis();
+        if (redis == null) return;
+
         String indexKey = tagIndexKey(tag, schoolId);
         try {
             Set<String> keys = redis.opsForSet().members(indexKey);
