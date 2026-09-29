@@ -1,0 +1,109 @@
+# =============================================================================
+# The integration-test profile: the application against a real database.
+# =============================================================================
+#
+# H2 in MySQL compatibility mode. This is NOT MySQL and the distinction matters
+# — see IntegrationTestBase for exactly what it does and does not prove — but it
+# is the only database available on a machine with neither MySQL nor Docker, and
+# running against it exercises the entire persistence and web layer that was
+# otherwise completely untested.
+#
+# Everything here is test-scoped. The production configuration in
+# src/main/resources/application.yml is untouched.
+
+spring:
+  datasource:
+    # MODE=MySQL           — H2 accepts MySQL syntax and function names.
+    # DATABASE_TO_LOWER    — MySQL identifiers are lower-case; H2's default is
+    #                        upper, which would make every @Table(name="students")
+    #                        miss.
+    # DEFAULT_NULL_ORDERING — MySQL sorts NULLs first; H2 defaults to last, which
+    #                        changes the first row of any nullable-column sort.
+    # NON_KEYWORDS         — H2 reserves VALUE, KEY, YEAR and friends; MySQL does
+    #                        not, and the schema uses them as column names
+    #                        (school_settings.value, school_settings.`key`).
+    #                        This is an H2 limitation, not a defect in the schema.
+    url: jdbc:h2:mem:schoolsaavy;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE,KEY,YEAR,MONTH,DAY,HOUR,MINUTE,SECOND;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ''
+
+  jpa:
+    hibernate:
+      # Hibernate builds the schema from the entity mappings.
+      #
+      # Deliberately NOT running the MySQL baseline SQL through H2: that would be
+      # a test of H2's DDL translation, not of this application. Whether the
+      # mappings match the *real* schema is answered by the static cross-checks
+      # (EntitySchemaConsistencyTest and friends), which read the baseline SQL
+      # directly. This profile answers the different question those cannot:
+      # does the application actually run?
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+        # Every statement is logged so a failing test shows the SQL that failed
+        # rather than only the exception.
+        format_sql: true
+    open-in-view: false
+
+  flyway:
+    # The baseline is MySQL DDL; Hibernate generates the H2 schema instead.
+    enabled: false
+
+  # No Redis on this machine either. The cache falls back to in-memory maps,
+  # which is enough to exercise the code paths that read and write it.
+  data:
+    redis:
+      repositories:
+        enabled: false
+  cache:
+    type: simple
+
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+      - org.springframework.boot.autoconfigure.cache.CacheAutoConfiguration
+
+  mail:
+    host: localhost
+    port: 3025
+
+  # Boot 3.4 defaults RestClient to the JDK's HttpClient, whose constructor opens
+  # a loopback socket pair for its selector. That fails on this machine
+  # ("Unable to establish loopback connection"), and because the RestClient.Builder
+  # bean is created eagerly it takes the whole context down before any test runs.
+  #
+  # SimpleClientHttpRequestFactory is built on HttpURLConnection and needs no
+  # selector. Test-scoped only — production keeps the JDK client.
+  http:
+    client:
+      factory: simple
+
+schoolsaavy:
+  # Scheduled sweeps must not fire during a test run: a promotion batch or a
+  # notification dispatch starting mid-assertion would make failures
+  # non-reproducible.
+  scheduling:
+    enabled: false
+  queue:
+    enabled: false
+  api-cache:
+    enabled: false
+  rate-limit:
+    enabled: false
+  media-server:
+    secret: integration-test-secret
+  mail:
+    from-address: noreply@test.local
+    from-name: SchoolSaavy Test
+    contact-recipients: ops@test.local
+
+logging:
+  level:
+    root: WARN
+    com.schoolsaavy: INFO
+    org.hibernate.SQL: DEBUG
+    # Uncomment to see bound parameters when diagnosing a query.
+    # org.hibernate.orm.jdbc.bind: TRACE
