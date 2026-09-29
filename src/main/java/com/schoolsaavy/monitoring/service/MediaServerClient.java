@@ -40,14 +40,42 @@ public class MediaServerClient {
     private static final Logger log = LoggerFactory.getLogger(MediaServerClient.class);
 
     private final MediaServerProperties properties;
-    private final RestClient restClient;
+    /**
+     * A65: built on first use.
+     *
+     * <p>The media server is optional and disabled by default, so constructing
+     * an outbound HTTP client for it at application startup is work no
+     * deployment without one should pay for.
+     */
+    private final RestClient.Builder restClientBuilder;
+    private volatile RestClient restClient;
 
     /** {@code streamKey -> (checkedAtMillis, isLive)}. */
     private final Map<String, CachedLiveness> cache = new ConcurrentHashMap<>();
 
     public MediaServerClient(MediaServerProperties properties, RestClient.Builder builder) {
         this.properties = properties;
-        this.restClient = builder.build();
+        this.restClientBuilder = builder;
+    }
+
+    /**
+     * The HTTP client, built on first use.
+     *
+     * <p>Double-checked locking: several camera-list requests can arrive at once,
+     * and building two clients would mean two connection pools.
+     */
+    private RestClient http() {
+        RestClient local = restClient;
+        if (local == null) {
+            synchronized (this) {
+                local = restClient;
+                if (local == null) {
+                    local = restClientBuilder.build();
+                    restClient = local;
+                }
+            }
+        }
+        return local;
     }
 
     private record CachedLiveness(long checkedAt, boolean live) {}
@@ -157,7 +185,7 @@ public class MediaServerClient {
     @SuppressWarnings("unchecked")
     private boolean query(String streamKey) {
         try {
-            Map<String, Object> response = restClient.get()
+            Map<String, Object> response = http().get()
                     .uri(properties.baseUrl() + "/api/stream/" + streamKey)
                     .retrieve()
                     .body(Map.class);
