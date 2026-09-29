@@ -194,11 +194,20 @@ public interface DashboardQuery extends JpaRepository<School, Long> {
     List<LabelledValue> performanceBySubject(@Param("schoolId") Long schoolId,
                                              @Param("academicYearId") Long academicYearId);
 
-    /** Assignment counts per status. */
+    /**
+     * Assignment counts per status.
+     *
+     * <p><b>A66.</b> This filtered on {@code a.deletedAt is null}, but
+     * {@code assignments} has no {@code deleted_at} column and {@code Assignment}
+     * does not extend {@code SoftDeletableEntity}. Hibernate validates every
+     * {@code @Query} when it builds the {@code SessionFactory}, so this did not
+     * fail on the dashboard request — it prevented the entire application from
+     * starting.
+     */
     @Query("""
            select cast(a.status as string) as label, count(a) as total
            from Assignment a
-           where a.school.id = :schoolId and a.deletedAt is null
+           where a.school.id = :schoolId
            group by a.status
            """)
     List<LabelledCount> assignmentsByStatus(@Param("schoolId") Long schoolId);
