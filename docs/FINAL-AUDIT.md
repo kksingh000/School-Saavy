@@ -8,12 +8,14 @@
 
 ## 1. The honest headline
 
-The migration is **code-complete and unverified against a database.**
+The migration is **code-complete, and now runs — against H2, not MySQL.**
 
 Those are two separate claims and both matter:
 
 - **Code-complete:** all ten modules are ported. 306 endpoints, 53 entities, 624 tests passing. Nothing from the source is left unported except what §2 lists as deliberately excluded.
-- **Unverified:** **no part of this has ever run against MySQL.** Not once.
+- **Partially verified:** the application now **starts and serves HTTP requests** against an
+  in-memory database (§1.1). That found two startup-blocking defects. **It has still never
+  run against MySQL.**
 
 This is not a caveat added for form. It is the single most important fact about the current
 state of the work, and it is stated first because every ✅ in the migration matrix means
@@ -25,7 +27,10 @@ state of the work, and it is stated first because every ✅ in the migration mat
 |---|---|
 | Java compiles | ✅ Yes, cleanly |
 | 624 tests | ✅ All passing |
-| Hibernate `ddl-auto: validate` against the real schema | ❌ **Never run** |
+| The application context starting | ✅ **Yes** — against H2 (A65, A66 found and fixed) |
+| Endpoints answering real HTTP requests | ✅ Health, auth rejection, OpenAPI |
+| Repository JPQL executing | ✅ Validated at `SessionFactory` build |
+| `ddl-auto: validate` against the **real MySQL schema** | ❌ **Never run** |
 | Flyway migrations applied to a database | ❌ **Never run** |
 | Any endpoint answering a real HTTP request | ❌ **Never** |
 | Any JPQL query executed | ❌ **Never** |
@@ -34,6 +39,27 @@ state of the work, and it is stated first because every ✅ in the migration mat
 **Why:** there is no MySQL, MariaDB, Redis or Docker on the development machine. This was
 verified, not assumed — no service, nothing listening on 3306 or 6379, and `C:\xampp\mysql`
 contains only a `scripts` folder with no binaries and no data directory.
+
+### 1.1 What booting the application found
+
+Rather than continue shipping nothing verified, the application is now started against **H2 in
+MySQL compatibility mode** (`application-h2.yml`, `IntegrationTestBase`). Within minutes it
+found two defects that would each have prevented production startup:
+
+| | Finding |
+|---|---|
+| **A65** | **The application could not start without Redis.** Four beans — `ApiCacheStore`, `HealthController`, `ContactService`, the ShedLock `lockProvider` — took hard constructor dependencies on it. `api-cache.enabled=false` did not help: the flag was checked at call time, the bean wired unconditionally. The health endpoint an operator would use to diagnose this was itself one of the four that would not start. **Fixed** (**D-082**). |
+| **A66** | **Two queries referenced a column that does not exist.** `DashboardQuery` and `PerformanceQuery` filtered on `a.deletedAt`, but `assignments` has no `deleted_at` and `Assignment` is not soft-deletable. Hibernate validates `@Query` at `SessionFactory` build time, so this was not a dashboard bug — **the whole application failed to start**. **Fixed** (**D-083**). |
+
+Neither was reachable by the 624 unit tests or by the static schema checks: those verify
+entity-against-schema, and in A66 the entity and the schema agreed with each other while a
+*query* referenced something neither had.
+
+**What H2 does not prove.** Hibernate generates H2's schema from the mappings, so they agree by
+construction — this says nothing about production MySQL. Still unverified: the four
+`nativeQuery = true` methods (MySQL SQL), MySQL's case-insensitive collation, `ENUM` column
+constraints (H2 stores them as VARCHAR — the exact mechanism of A64), and
+`PESSIMISTIC_WRITE` in the payment path.
 
 ### What the 624 tests actually cover
 
@@ -196,7 +222,7 @@ the fee/attendance notification listeners all landed after the first draft of th
 
 ---
 
-## 3. Defects found: 64
+## 3. Defects found: 66
 
 Full detail in `MIGRATION-MATRIX.md`. The ones that would change a deployment decision:
 
@@ -322,7 +348,7 @@ notification listeners all landed; this line previously listed them and is now s
 
 | Rule | Status |
 |---|---|
-| 1 — Do not guess | ✅ 64 ambiguities/defects reported, not invented around. Three of my own claims were corrected on re-reading the source; a fourth — the entity count — was corrected by a test. A63 in particular was settled by tracing routes rather than assuming which of two fee subsystems was live. |
+| 1 — Do not guess | ✅ 66 ambiguities/defects reported, not invented around. Three of my own claims were corrected on re-reading the source; a fourth — the entity count — was corrected by a test. A63 in particular was settled by tracing routes rather than assuming which of two fee subsystems was live. |
 | 2 — Do not destroy the original | ✅ `git status --porcelain` clean on every turn. The PHP project was never written to. |
 | 3 — Preserve behaviour first | ✅ Bug-compatible where safe, with tests pinning the quirk. Every deviation is a numbered decision. |
 | 4 — Avoid unnecessary rewrites | ✅ Structure follows the source; four helper extractions where code was duplicated 4+ times. |
@@ -331,7 +357,7 @@ notification listeners all landed; this line previously listed them and is now s
 | 7 — Preserve existing data | ✅ V1 is baseline-guarded; V2 and V3 are additive and idempotent. A53's destructive `detach()` was the one place this rule was actively at risk. |
 | 8 — Production quality | 🔶 Maintainable, documented, configurable, observable. **Not yet verifiable** — see §1. |
 
-**81 decisions** recorded in `DECISIONS.md`, each with its reasoning and its deviation status.
+**83 decisions** recorded in `DECISIONS.md`, each with its reasoning and its deviation status.
 
 ---
 
