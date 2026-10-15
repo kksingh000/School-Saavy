@@ -6,6 +6,11 @@ target/
 ### Environment / secrets ###
 .env
 .env.local
+
+# Local developer overrides. Spring loads this for the `local` profile and it
+# takes precedence over the local block in application.yml. Never commit it:
+# real credentials belong here, not in the tracked config.
+src/main/resources/application-local.yml
 *.pem
 firebase-service-account.json
 

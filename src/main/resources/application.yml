@@ -7,7 +7,7 @@ spring:
   # environments can be reused verbatim. No credentials are ever defaulted.
   # ---------------------------------------------------------------------------
   datasource:
-    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_DATABASE:schoolsaavy}?useUnicode=true&characterEncoding=utf8mb4&useSSL=${DB_USE_SSL:false}&allowPublicKeyRetrieval=true&serverTimezone=${APP_TIMEZONE:UTC}&rewriteBatchedStatements=true
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_DATABASE:schoolsaavy}?useUnicode=true&characterEncoding=UTF-8&useSSL=${DB_USE_SSL:false}&allowPublicKeyRetrieval=true&serverTimezone=${APP_TIMEZONE:UTC}&rewriteBatchedStatements=true
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
