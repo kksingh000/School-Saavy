@@ -663,7 +663,6 @@ CREATE TABLE `assignment_submissions` (
   KEY `assignment_submissions_student_id_status_index` (`student_id`,`status`),
   KEY `assignment_submissions_submitted_at_index` (`submitted_at`),
   KEY `assignment_submissions_graded_by_foreign` (`graded_by`),
-  KEY `idx_assignment_submissions_assignment_status` (`assignment_id`,`status`),
   KEY `idx_assignment_submissions_assignment_id` (`assignment_id`),
   KEY `idx_assignment_submissions_status` (`status`),
   CONSTRAINT `assignment_submissions_assignment_id_foreign` FOREIGN KEY (`assignment_id`) REFERENCES `assignments` (`id`) ON DELETE CASCADE,
@@ -1281,7 +1280,6 @@ CREATE TABLE `fee_installments` (
   KEY `fi_due_date_status_idx` (`due_date`,`status`),
   KEY `fee_installments_component_id_foreign` (`component_id`),
   KEY `fee_installments_student_fee_plan_id_foreign` (`student_fee_plan_id`),
-  KEY `idx_fee_installments_due_status` (`due_date`,`status`),
   CONSTRAINT `fee_installments_school_id_foreign` FOREIGN KEY (`school_id`) REFERENCES `schools` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fee_installments_student_fee_plan_id_foreign` FOREIGN KEY (`student_fee_plan_id`) REFERENCES `student_fee_plans` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fee_installments_component_id_foreign` FOREIGN KEY (`component_id`) REFERENCES `fee_structure_components` (`id`) ON DELETE CASCADE

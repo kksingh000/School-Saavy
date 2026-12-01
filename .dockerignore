@@ -1,0 +1,45 @@
+# Build context exclusions. Without this, `docker build` ships .git, docs and
+# any local target/ into the daemon, and a touched .git invalidates the cache.
+
+# Git
+.git
+.gitignore
+.gitattributes
+
+# Maven output (the image builds its own inside stage 1)
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE / editor
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# Local env and secrets — must never land in an image layer
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*-service-account*.json
+
+# Docs and local scratch
+docs/
+README.md
+*.md
+!src/**/*.md
+
+# Runtime artefacts
+logs/
+*.log
+storage/app/*
+!storage/app/.gitkeep
+
+# OS noise
+.DS_Store
+Thumbs.db
